@@ -289,6 +289,7 @@ export interface WorkoutSet extends BaseRecord {
 export type HabitAutoKey =
   | "weight"
   | "gym"
+  | "cardio"
   | "protein"
   | "calories"
   | "water"
