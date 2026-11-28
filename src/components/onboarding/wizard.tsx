@@ -43,7 +43,7 @@ export function OnboardingWizard() {
       targetWeightKg: 84,
       durationDays: 100,
       startDate: todayKey(),
-      activityLevel: "moderate",
+      activityLevel: "sedentary",
       dietaryPreference: "vegetarian",
       allergies: [],
       restrictions: [],
@@ -181,7 +181,7 @@ export function OnboardingWizard() {
               <p className="text-[12px] font-medium uppercase tracking-wide text-muted">Daily calorie target</p>
               <p className="stat-xl mt-1 text-accent">{targets.calorieTarget.toLocaleString("en-IN")}</p>
               <p className="mt-1 text-[13px] text-muted">
-                TDEE {targets.tdee.toLocaleString("en-IN")} kcal − {targets.deficitKcal} kcal deficit · ≈ {impliedWeeklyLossKg(targets.deficitKcal)} kg/week if sustained (an estimate, not a promise)
+                Lifestyle {targets.neat.toLocaleString("en-IN")} + training {targets.trainingPerDay} = TDEE {targets.tdee.toLocaleString("en-IN")} kcal − {targets.deficitKcal} kcal deficit · ≈ {impliedWeeklyLossKg(targets.deficitKcal)} kg/week if sustained (an estimate, not a promise)
               </p>
               <div className="mt-4 grid grid-cols-4 gap-2 text-center">
                 {[

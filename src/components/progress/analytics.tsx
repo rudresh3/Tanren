@@ -33,6 +33,7 @@ export function Analytics() {
   const kcalData = a.days.map((d) => ({ label: `D${d.dayNumber}`, kcal: d.logged ? d.kcal : null }));
   const proteinData = a.days.map((d) => ({ label: `D${d.dayNumber}`, protein: d.logged ? d.protein : null }));
   const workoutData = a.weeks.map((w) => ({ label: w.label, workouts: w.workouts, planned: w.planned }));
+  const cardioData = a.weeks.map((w) => ({ label: w.label, cardioMin: w.cardioMin }));
   const spendData = a.spendByMonth.map((m) => ({ label: monthLabel(m.month).slice(0, 3), spend: m.spend }));
   const { currency } = a.profile;
 
@@ -43,9 +44,9 @@ export function Analytics() {
           <Ring label="Calories" value={a.calorieAdherence} color="var(--color-accent)" />
           <Ring label="Protein" value={a.proteinAdherence} color="var(--color-protein)" />
           <Ring label="Workouts" value={a.workoutConsistency} color="var(--color-info)" />
-          <Ring label="Habits" value={a.habitRate} color="var(--color-fibre)" />
+          <Ring label="Cardio" value={a.cardioAdherence} color="var(--color-water)" />
           <p className="col-span-4 mt-1 text-center text-[11.5px] text-muted-2">
-            Adherence over {a.loggedDays} logged days · calories count when within 75–110% of target · protein when ≥ 90% of target
+            Adherence over {a.loggedDays} logged days · calories count when within 75–110% of target · protein when ≥ 90% · cardio = finishers done after sessions · habits {a.habitRate}%
           </p>
         </Card>
 
@@ -84,6 +85,24 @@ export function Analytics() {
           </p>
           <BarsChart data={workoutData} series={[{ key: "planned", name: "Planned", color: "#3a3a40" }, { key: "workouts", name: "Completed", color: "var(--color-info)" }]} height={150} />
           <Legend series={[{ key: "planned", name: "Planned", color: "#3a3a40" }, { key: "workouts", name: "Completed", color: "var(--color-info)" }]} />
+        </Card>
+
+        <SectionTitle>Cardio finisher</SectionTitle>
+        <Card className="p-4">
+          <div className="flex items-start justify-between gap-3">
+            <p className="text-[12px] text-muted">
+              <span className="font-semibold text-fg tabular">{a.finishersDone}</span> of {a.finisherSessions} sessions finished with cardio
+              {a.finishersMissed ? <span className="text-warn"> · {a.finishersMissed} missed</span> : null}
+            </p>
+            <p className="shrink-0 text-[12px] text-muted">
+              <span className="font-semibold text-fg tabular">{formatNumber(a.cardioMinutesTotal)}</span> min total
+            </p>
+          </div>
+          {a.cardioMinutesTotal > 0 ? (
+            <BarsChart data={cardioData} series={[{ key: "cardioMin", name: "Cardio minutes", color: "var(--color-water)" }]} height={130} formatter={(v) => `${v} min`} />
+          ) : (
+            <p className="py-4 text-center text-[13px] text-muted">No cardio logged yet. The finisher card appears at the end of every strength session.</p>
+          )}
         </Card>
 
         <SectionTitle>Monthly expenses</SectionTitle>

@@ -7,6 +7,7 @@ type Row = [slug: string, name: string, icon: string, autoKey: HabitAutoKey];
 const ROWS: Row[] = [
   ["weight", "Morning weight logged", "Scale", "weight"],
   ["gym", "Gym completed", "Dumbbell", "gym"],
+  ["cardio", "Cardio finisher done", "HeartPulse", "cardio"],
   ["protein", "Protein target achieved", "Beef", "protein"],
   ["calories", "Calories within target", "Flame", "calories"],
   ["water", "Water target achieved", "Droplets", "water"],
@@ -41,4 +42,4 @@ export const SUPPLEMENT_PRESETS: Array<Pick<Supplement, "name" | "servingSize">>
   { name: "Zinc", servingSize: "per label" },
 ];
 
-export const HABIT_ICONS = ["Scale", "Dumbbell", "Beef", "Flame", "Droplets", "Footprints", "Moon", "ChefHat", "Pill", "BookOpen", "Sun", "Heart", "Brain", "Coffee", "Ban", "Timer", "Smile", "Leaf"] as const;
+export const HABIT_ICONS = ["Scale", "Dumbbell", "HeartPulse", "Beef", "Flame", "Droplets", "Footprints", "Moon", "ChefHat", "Pill", "BookOpen", "Sun", "Heart", "Brain", "Coffee", "Ban", "Timer", "Smile", "Leaf"] as const;

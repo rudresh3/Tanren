@@ -16,6 +16,7 @@ import type {
   WorkoutSet,
 } from "@/lib/types";
 import { autoTargets } from "@/lib/calc/body";
+import { splitTrainingLoad } from "@/lib/workout/load";
 import { macrosFromFood, foodCostForGrams } from "@/lib/calc/nutrition";
 import { dayOfWeek, lastNDays, toDateKey, todayKey } from "@/lib/dates";
 import { nowIso, round, uid } from "@/lib/utils";
@@ -25,7 +26,7 @@ import { subDays } from "date-fns";
  * Bump when seed values change. v2: food values re-verified against ICMR-NIN IFCT 2017 /
  * USDA FoodData Central with codes; expanded meal-prep recipes.
  */
-const SEED_VERSION = 5; // v4: +22 exercises with demos · v5: pre/post-workout meal slots on seed foods
+const SEED_VERSION = 6; // v4: +22 exercises · v5: pre/post-workout meal slots · v6: calorie model counts training from the split (recalculates auto targets)
 
 /**
  * Ensures reference data (foods, recipes, exercises, habits, default split) exists locally.
@@ -76,6 +77,30 @@ export async function ensureSeeded(): Promise<void> {
       await db.settings.put({ key: "seedVersion", value: SEED_VERSION });
     }
   );
+
+  // v6: the calorie model changed (lifestyle factor + training from the split). Recompute targets that
+  // are still in "auto" mode so nobody keeps an inflated number; manual targets are left alone.
+  if (version > 0 && version < 6) {
+    const changed = await recomputeAutoTargets();
+    if (changed) await setSetting("targetsRecalculatedAt", new Date().toISOString());
+  }
+}
+
+/**
+ * Re-derive auto-mode targets from the profile, the latest weigh-in and the active split's training
+ * load. No-op for manual targets. Returns true when the goals row was rewritten.
+ */
+export async function recomputeAutoTargets(): Promise<boolean> {
+  const profile = await db.profiles.get(PROFILE_ID);
+  const goals = await db.fitness_goals.get(GOALS_ID);
+  if (!profile || !goals || goals.mode !== "auto") return false;
+  const latest = (await db.weight_entries.orderBy("date").last())?.weightKg ?? profile.startWeightKg;
+  const split = (await db.workout_splits.filter((s) => s.isActive).first()) ?? DEFAULT_SPLIT;
+  const t = autoTargets(profile, latest, { proteinPerKg: goals.proteinPerKg, fatPct: goals.fatPct, load: splitTrainingLoad(split.days) });
+  const next = { calorieTarget: t.calorieTarget, proteinG: t.proteinG, carbsG: t.carbsG, fatG: t.fatG, fibreG: t.fibreG, deficitKcal: t.deficitKcal };
+  if ((Object.keys(next) as Array<keyof typeof next>).every((k) => goals[k] === next[k])) return false;
+  await put<FitnessGoals>("fitness_goals", { ...goals, ...next });
+  return true;
 }
 
 const PROFILE_NUMERIC_KEYS = ["age", "heightCm", "startWeightKg", "targetWeightKg", "durationDays", "stepTarget", "waterTargetMl", "weeklyBudget"] as const;
@@ -106,7 +131,9 @@ export async function saveProfileAndGoals(profile: Omit<Profile, "id" | "created
   const saved = await put<Profile>("profiles", { ...clean, id: PROFILE_ID });
   const existing = await db.fitness_goals.get(GOALS_ID);
   if (!existing || existing.mode === "auto") {
-    const t = autoTargets(saved, currentWeight ?? saved.startWeightKg, existing ? { proteinPerKg: existing.proteinPerKg, fatPct: existing.fatPct } : {});
+    const split = (await db.workout_splits.filter((s) => s.isActive).first()) ?? DEFAULT_SPLIT;
+    const load = splitTrainingLoad(split.days);
+    const t = autoTargets(saved, currentWeight ?? saved.startWeightKg, existing ? { proteinPerKg: existing.proteinPerKg, fatPct: existing.fatPct, load } : { load });
     await put<FitnessGoals>("fitness_goals", {
       id: GOALS_ID,
       mode: "auto",

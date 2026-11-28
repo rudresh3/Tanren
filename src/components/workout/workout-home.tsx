@@ -7,6 +7,7 @@ import { useLiveQuery } from "dexie-react-hooks";
 import { BookOpen, Check, Flame, HeartPulse, History, Moon, Play, Settings2, Sparkles } from "lucide-react";
 import { CardioSheet } from "@/components/workout/cardio-sheet";
 import { cardioLabel } from "@/lib/workout/cardio";
+import { finisherFor } from "@/lib/workout/load";
 import type { CardioLog } from "@/lib/types";
 import { prettyDate } from "@/lib/dates";
 import { Page } from "@/components/ui/page";
@@ -52,6 +53,14 @@ export function WorkoutHome() {
   const weekVolume = sessionVolume(weekSets);
   const weekDone = weekSessions.filter((s) => s.completed).length;
   const plannedThisWeek = split?.days.filter((d) => !d.isRest).length ?? 0;
+
+  // Cardio finisher: every completed session on a day the split plans one should have a cardio log.
+  const todayFinisher = finisherFor(splitDay);
+  const todayCardio = weekCardio.filter((c) => c.date === today);
+  const finisherDates = [...new Set(weekSessions.filter((s) => s.completed).map((s) => s.date))].filter((date) => finisherFor(split?.days.find((d) => d.day === dayOfWeek(date))));
+  const finishersDone = finisherDates.filter((date) => weekCardio.some((c) => c.date === date)).length;
+  const finishersMissed = finisherDates.length - finishersDone;
+  const [finisherMode, setFinisherMode] = useState(false);
 
   const begin = async () => {
     if (!splitDay) return;
@@ -135,9 +144,29 @@ export function WorkoutHome() {
               </div>
               <div className="mt-4">
                 {done ? (
-                  <Button block size="lg" variant="subtle" onClick={() => router.push(`/workout/session/${done.id}`)}>
-                    <Check /> Completed · view session
-                  </Button>
+                  <>
+                    <Button block size="lg" variant="subtle" onClick={() => router.push(`/workout/session/${done.id}`)}>
+                      <Check /> Completed · view session
+                    </Button>
+                    {todayFinisher && !todayCardio.length ? (
+                      <div className="mt-2 flex items-center gap-3 rounded-[14px] bg-warn/10 px-3.5 py-3 ring-1 ring-warn/30">
+                        <HeartPulse className="size-5 shrink-0 text-warn" />
+                        <div className="min-w-0 flex-1">
+                          <p className="text-[13.5px] font-semibold">Cardio finisher not logged</p>
+                          <p className="text-[12px] text-muted">
+                            Planned {todayFinisher.minutes} min {cardioLabel(todayFinisher.kind).toLowerCase()}
+                          </p>
+                        </div>
+                        <Button size="sm" onClick={() => { setCardioEdit(null); setFinisherMode(true); setCardioOpen(true); }}>
+                          Log now
+                        </Button>
+                      </div>
+                    ) : todayCardio.length ? (
+                      <p className="mt-2 flex items-center gap-1.5 px-1 text-[12.5px] text-muted">
+                        <HeartPulse className="size-3.5 text-accent" /> Cardio done · {todayCardio.map((c) => `${cardioLabel(c.kind)} ${c.minutes} min`).join(", ")}
+                      </p>
+                    ) : null}
+                  </>
                 ) : active ? (
                   <Button block size="lg" onClick={() => router.push(`/workout/session/${active.id}`)}>
                     <Play /> Continue workout
@@ -183,10 +212,16 @@ export function WorkoutHome() {
                 <span className="ml-2 text-[13px] font-medium text-muted tabular">≈ {formatNumber(weekCardio.reduce((a, c) => a + c.kcal, 0))} kcal</span>
               </p>
             </div>
-            <Button size="sm" variant="subtle" onClick={() => { setCardioEdit(null); setCardioOpen(true); }}>
+            <Button size="sm" variant="subtle" onClick={() => { setCardioEdit(null); setFinisherMode(false); setCardioOpen(true); }}>
               <HeartPulse /> Log cardio
             </Button>
           </div>
+          {finisherDates.length ? (
+            <div className="mt-3 flex items-center gap-2 text-[12.5px]">
+              <span className="rounded-full bg-accent-soft px-2.5 py-1 font-semibold text-accent tabular">{finishersDone} finisher{finishersDone === 1 ? "" : "s"} done</span>
+              {finishersMissed ? <span className="rounded-full bg-warn/15 px-2.5 py-1 font-semibold text-warn tabular">{finishersMissed} missed</span> : <span className="text-muted">none missed this week</span>}
+            </div>
+          ) : null}
           {weekCardio.length ? (
             <div className="mt-3 grid gap-1.5">
               {weekCardio.slice(0, 4).map((c) => (
@@ -229,7 +264,7 @@ export function WorkoutHome() {
       </div>
 
       <ExerciseDemoSheet exercise={demo} onClose={() => setDemo(null)} />
-      <CardioSheet open={cardioOpen} onOpenChange={setCardioOpen} date={today} existing={cardioEdit} />
+      <CardioSheet open={cardioOpen} onOpenChange={setCardioOpen} date={today} existing={cardioEdit} defaults={finisherMode ? todayFinisher : null} sessionId={finisherMode ? done?.id ?? null : null} />
 
       <Sheet open={guideOpen !== null} onOpenChange={(o) => !o && setGuideOpen(null)} title="Warm-up & recovery">
         <div className="grid gap-4 py-2">

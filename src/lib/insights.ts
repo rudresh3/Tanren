@@ -44,6 +44,9 @@ export interface WeeklyReview {
   loggedDays: number;
   workoutsDone: number;
   workoutsPlanned: number;
+  /** Completed sessions this week that were meant to end with a cardio finisher. */
+  finisherSessions: number;
+  finishersMissed: number;
   messages: string[];
 }
 
@@ -63,6 +66,8 @@ export function weeklyReview(days: DayAgg[], _weights: WeightEntry[], goals: Fit
   const avgProtein = logged.length ? round(average(logged.map((d) => d.protein))) : null;
   const workoutsPlanned = last7.filter((d) => !d.restDay).length;
   const workoutsDone = last7.filter((d) => d.workout).length;
+  const finisherDays = last7.filter((d) => d.workout && d.cardioPlanned);
+  const finishersMissed = finisherDays.filter((d) => d.cardioMin === 0).length;
 
   const messages: string[] = [];
   if (logged.length < 4) messages.push(`Only ${logged.length} of the last 7 days have food logged — insights get sharper with 5+ logged days.`);
@@ -79,12 +84,17 @@ export function weeklyReview(days: DayAgg[], _weights: WeightEntry[], goals: Fit
     if (workoutsDone >= workoutsPlanned) messages.push(`All ${workoutsPlanned} planned sessions done this week.`);
     else if (workoutsDone === 0) messages.push("No workouts logged this week. Even one short session keeps the habit alive.");
   }
+  if (finisherDays.length) {
+    if (finishersMissed === 0) messages.push(`Cardio finisher done after all ${finisherDays.length} session${finisherDays.length === 1 ? "" : "s"} this week.`);
+    else if (finishersMissed === finisherDays.length) messages.push(`You skipped the cardio finisher after all ${finisherDays.length} sessions this week. Those 10–15 minutes are already inside your calorie target — skipping them quietly shrinks the deficit.`);
+    else messages.push(`You missed the cardio finisher after ${finishersMissed} of ${finisherDays.length} sessions this week. Start the treadmill before you pick up your phone — it's the easiest 12 minutes to lose.`);
+  }
   if (weightChange7d !== null) {
     if (weightChange7d <= expectedChange + 0.1 && weightChange7d >= expectedChange - 0.4) messages.push(`Weight trend ${fmtDelta(weightChange7d)} kg/week — right in the expected range.`);
     else if (weightChange7d < expectedChange - 0.4) messages.push(`Losing faster than planned (${fmtDelta(weightChange7d)} kg/week). Fine for a week or two; if it continues, add 100–150 kcal to protect muscle.`);
     else if (weightChange7d - expectedChange > 0.3 && logged.length >= 5) messages.push(`Weight trend ${fmtDelta(weightChange7d)} kg/week vs expected ${fmtDelta(expectedChange)}. Water and salt swing the scale; judge over 2–3 weeks before changing anything.`);
   }
-  return { weightChange7d, expectedChange, avgKcal, avgProtein, loggedDays: logged.length, workoutsDone, workoutsPlanned, messages };
+  return { weightChange7d, expectedChange, avgKcal, avgProtein, loggedDays: logged.length, workoutsDone, workoutsPlanned, finisherSessions: finisherDays.length, finishersMissed, messages };
 }
 
 /* ------------------------------------------------------------------ correlations */

@@ -17,7 +17,8 @@ import { Stepper } from "@/components/ui/stepper";
 import { GOALS_ID } from "@/lib/db";
 import { put } from "@/lib/db/repo";
 import { goalsSchema } from "@/lib/schemas";
-import { useGoals, useLatestWeight, useProfile } from "@/lib/hooks/use-data";
+import { useActiveSplit, useGoals, useLatestWeight, useProfile } from "@/lib/hooks/use-data";
+import { splitTrainingLoad } from "@/lib/workout/load";
 import { autoTargets, bmiCategory, impliedWeeklyLossKg } from "@/lib/calc/body";
 import type { FitnessGoals } from "@/lib/types";
 import { haptic } from "@/lib/haptics";
@@ -44,7 +45,9 @@ export function Targets() {
   }, [goals, form]);
 
   const weight = latest?.weightKg ?? profile?.startWeightKg ?? 0;
-  const auto = useMemo(() => (profile ? autoTargets(profile, weight, { proteinPerKg, fatPct: fatPct / 100, deficitKcal: deficit ?? undefined }) : null), [profile, weight, proteinPerKg, fatPct, deficit]);
+  const split = useActiveSplit();
+  const load = useMemo(() => splitTrainingLoad(split?.days), [split]);
+  const auto = useMemo(() => (profile ? autoTargets(profile, weight, { proteinPerKg, fatPct: fatPct / 100, deficitKcal: deficit ?? undefined, load }) : null), [profile, weight, proteinPerKg, fatPct, deficit, load]);
 
   const analytics = useChallengeAnalytics();
   const suggestion = useMemo(() => (analytics && auto ? suggestTargetAdjustment(analytics.days, analytics.goals, auto.bmr) : null), [analytics, auto]);
@@ -86,7 +89,9 @@ export function Targets() {
             <p className="text-[20px] font-bold tabular">{auto.tdee}</p>
             <p className="text-[11px] text-muted">kcal / day</p>
           </div>
-          <p className="col-span-3 text-[11.5px] text-muted-2">Based on {weight} kg (latest weigh-in), {profile.heightCm} cm, age {profile.age}, {profile.activityLevel.replace("_", " ")} activity.</p>
+          <p className="col-span-3 text-[11.5px] text-muted-2">
+            Based on {weight} kg (latest weigh-in), {profile.heightCm} cm, age {profile.age}. TDEE = lifestyle {auto.neat} kcal ({profile.activityLevel.replace("_", " ")}, gym excluded) + training {auto.trainingPerDay} kcal/day from your split ({load.sessionsPerWeek} sessions{load.cardioMinutesPerWeek ? ` + ${load.cardioMinutesPerWeek} min cardio` : ""}/week).
+          </p>
         </Card>
 
         {suggestion ? (
@@ -131,8 +136,10 @@ export function Targets() {
                   <p className="text-[13px] font-semibold">Daily deficit</p>
                   <p className="text-[12px] text-muted tabular">≈ {impliedWeeklyLossKg(auto.deficitKcal)} kg/week</p>
                 </div>
-                <Stepper value={deficit ?? auto.deficitKcal} onChange={(v) => setDeficit(v)} step={50} min={0} max={500} unit="kcal" />
-                <p className="mt-2 text-[11.5px] text-muted-2">Capped at 500 kcal and never below BMR or 1,400 kcal. 300–500 kcal is sustainable for most people; a larger deficit risks muscle loss and rebound.</p>
+                <Stepper value={deficit ?? auto.deficitKcal} onChange={(v) => setDeficit(v)} step={50} min={0} max={auto.maxDeficitKcal} unit="kcal" />
+                <p className="mt-2 text-[11.5px] text-muted-2">
+                  Recommended {Math.round((auto.deficitKcal / Math.max(1, auto.tdee)) * 100)}% of TDEE for your BMI. Capped at {auto.maxDeficitKcal} kcal (≈ 1% of bodyweight per week) and never below {auto.floorKcal} kcal. Faster than that costs muscle and rebounds.
+                </p>
                 {deficit !== null && deficit !== goals.deficitKcal ? (
                   <button className="mt-1 text-[12px] font-semibold text-accent" onClick={() => setDeficit(null)}>
                     <RotateCcw className="mr-1 inline size-3" /> Use recommended
@@ -219,7 +226,7 @@ export function Targets() {
             </Button>
           </>
         )}
-        <p className="px-1 text-[11.5px] leading-snug text-muted-2">Equations: Mifflin–St Jeor BMR (1990), standard activity multipliers, 14 g fibre per 1,000 kcal (IOM). These are population estimates — adjust based on your 7-day weight trend after 2–3 weeks.</p>
+        <p className="px-1 text-[11.5px] leading-snug text-muted-2">Equations: Mifflin–St Jeor BMR (1990); FAO/WHO lifestyle activity factors (gym excluded); training energy from the 2011 Compendium of Physical Activities METs × bodyweight × time; 14 g fibre per 1,000 kcal (IOM). These are population estimates — the adaptive check above adjusts them from your real 14-day weight trend.</p>
       </div>
     </Page>
   );

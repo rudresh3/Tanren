@@ -253,6 +253,8 @@ export interface SplitDay {
   muscleGroups: MuscleGroup[];
   exerciseIds: string[];
   isRest: boolean;
+  /** Cardio finisher after the session. undefined = app default (12 min walk), null = none. */
+  cardio?: { minutes: number; kind: CardioKind } | null;
 }
 
 export interface WorkoutSplit extends BaseRecord {
@@ -351,6 +353,8 @@ export interface CardioLog extends BaseRecord {
   kcal: number;
   notes?: string;
   startedAt?: string | null;
+  /** Strength session this cardio finished off, when logged from a session. */
+  sessionId?: string | null;
 }
 
 /** Local-only media (GIF/image) attached to a custom exercise. Never synced. */

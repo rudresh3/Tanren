@@ -12,7 +12,7 @@ A premium, iPhone-first fitness and nutrition companion for a fat-loss & muscle-
 
 ## Going live — checklist
 
-1. **Supabase**: run `supabase/migrations/0001_init.sql`, `0002_cardio.sql` and `0003_meals_done.sql` in the SQL editor. Enable Email auth. Add the project URL + publishable key to your host's env vars (`SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `APP_URL`; legacy projects can use `SUPABASE_ANON_KEY` instead). They are inlined at build time via `env` in `next.config.ts`, so **redeploy after changing them**.
+1. **Supabase**: run `supabase/migrations/0001_init.sql`, `0002_cardio.sql`, `0003_meals_done.sql` and `0004_cardio_session.sql` in order in the SQL editor. Enable Email auth. Add the project URL + publishable key to your host's env vars (`SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `APP_URL`; legacy projects can use `SUPABASE_ANON_KEY` instead). They are inlined at build time via `env` in `next.config.ts`, so **redeploy after changing them**.
 2. **Supabase Auth → URL configuration**: set Site URL to your domain and add it to Redirect URLs (magic links).
 3. **Deploy** on Vercel (or any `next start` host). Security headers, HSTS, a camera-only Permissions-Policy and long cache headers for `/exercises/*` are set in `next.config.ts`. `robots.ts` disallows indexing (personal app).
 4. **Assets**: generated automatically by `prebuild` on every `npm run build` — PNG icons/splash from `public/icons/icon.svg`, and the 61 exercise demo GIFs (~17 MB) downloaded into `public/exercises/`. The GIFs are third-party and are **not committed** to the repo; run `npm run gifs` locally if you need them before a build.
@@ -112,8 +112,10 @@ scripts/generate-icons.mjs
 
 ## Methodology & data notes
 
-- **BMR**: Mifflin–St Jeor. **TDEE**: standard activity multipliers (1.2–1.9).
-- **Deficit**: 15–20% of TDEE, capped at 500 kcal/day, never below BMR or 1,400 kcal. Editable.
+- **BMR**: Mifflin–St Jeor (1990).
+- **TDEE = lifestyle + training.** The lifestyle factor (1.2 desk job → 1.7 heavy labour, FAO/WHO PAL bands) describes the day *outside* the gym. Training is added from the weekly split: sessions × 55 min at 4.0 MET (Compendium of Physical Activities, resistance training) plus cardio-finisher minutes at 4.5 MET, using net METs (MET − 1) so rest isn't counted twice. Classic "moderately active ×1.55" multipliers already bundle 3–5 gym days, which is how a 95 kg desk worker gets a 2,500 kcal target; counting the gym once gives ≈ 2,000.
+- **Deficit**: 15 / 20 / 25% of TDEE for BMI < 23 / 23–25 / ≥ 25 (Asian-Indian cut-offs), capped at 1% of bodyweight per week (≈ 11 kcal/day per kg), never below 1,500 kcal (men) / 1,200 kcal (women). Editable; the adaptive check compares the 14-day weight trend with the planned rate.
+- **Cardio finisher**: each training day in the split carries a planned finisher (default 12 min treadmill walk). It's part of the calorie target, so logging it never "earns" food; skipping it is tracked as a missed finisher in Workout, Analytics and the weekly review.
 - **Protein** 1.8 g/kg (range 1.2–2.4), **fat** 25% of kcal (min 0.6 g/kg), **fibre** 14 g/1,000 kcal.
 - **BMI** categories use Asian-Indian cut-offs (23 / 25).
 - **Weight trend** uses a 7-day rolling average; a single day's rise is never treated as fat gain.

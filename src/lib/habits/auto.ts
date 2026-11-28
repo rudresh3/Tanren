@@ -8,6 +8,9 @@ export function autoHabitValue(key: HabitAutoKey, s: DayStatusSnapshot): boolean
       return !!s.weight;
     case "gym":
       return s.isRestDay ? true : s.workoutDone;
+    case "cardio":
+      // Only counts on days the split plans a finisher; rest days and "no finisher" days pass.
+      return s.isRestDay || !s.cardioPlanned ? true : s.cardioDone;
     case "protein":
       return s.proteinHit;
     case "calories":
@@ -30,6 +33,7 @@ export function autoHabitValue(key: HabitAutoKey, s: DayStatusSnapshot): boolean
 export const AUTO_HINTS: Record<Exclude<HabitAutoKey, null>, string> = {
   weight: "Auto — ticks when you log today's weight",
   gym: "Auto — ticks when a workout is completed (rest days count)",
+  cardio: "Auto — ticks when the cardio finisher is logged (rest days count)",
   protein: "Auto — ticks when protein ≥ target",
   calories: "Auto — ticks when calories are within 75–110% of target",
   water: "Auto — ticks at water target",

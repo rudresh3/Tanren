@@ -190,7 +190,7 @@ export function Dashboard() {
               <p className="text-[12px] font-medium uppercase tracking-wide text-muted">Today&apos;s workout</p>
               <p className="truncate text-[17px] font-bold">{s.splitDay?.title ?? "No split set"}</p>
               <p className="text-[12.5px] text-muted">
-                {s.isRestDay ? "Rest & recover" : s.workoutDone ? "Completed" : s.sessions.length ? "In progress" : `${s.splitDay?.exerciseIds.length ?? 0} exercises planned`}
+                {s.isRestDay ? "Rest & recover" : s.workoutDone ? (s.cardioPlanned && !s.cardioDone ? "Completed · cardio finisher pending" : "Completed") : s.sessions.length ? "In progress" : `${s.splitDay?.exerciseIds.length ?? 0} exercises planned${s.cardioPlanned ? ` + ${s.cardioPlanned.minutes} min cardio` : ""}`}
               </p>
             </div>
             <ChevronRight className="size-5 text-muted-2" />

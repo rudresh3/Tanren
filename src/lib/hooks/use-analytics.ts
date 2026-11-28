@@ -6,6 +6,7 @@ import { db } from "@/lib/db";
 import { useGoals, useProfile } from "@/lib/hooks/use-data";
 import { dayOfWeek, fromDateKey, monthKey, toDateKey, todayKey } from "@/lib/dates";
 import { average, round } from "@/lib/utils";
+import { finisherFor } from "@/lib/workout/load";
 import { addDays, differenceInCalendarDays } from "date-fns";
 
 export interface DayAgg {
@@ -23,6 +24,8 @@ export interface DayAgg {
   steps: number | null;
   waterMl: number | null;
   cardioMin: number;
+  /** The split plans a cardio finisher on this day. */
+  cardioPlanned: boolean;
 }
 
 /** Aggregates every challenge day so far. Reactive — recomputes as data is logged. */
@@ -58,6 +61,7 @@ export function useChallengeAnalytics() {
         steps: log?.steps ?? null,
         waterMl: log?.waterMl ?? null,
         cardioMin: cardio.filter((c) => c.date === key).reduce((a, c) => a + c.minutes, 0),
+        cardioPlanned: finisherFor(sd) !== null,
         date: key,
         dayNumber: i + 1,
         kcal: round(es.reduce((a, e) => a + e.kcal, 0)),
@@ -79,11 +83,17 @@ export function useChallengeAnalytics() {
     const avgKcal = logged.length ? round(average(logged.map((d) => d.kcal))) : 0;
     const avgProtein = logged.length ? round(average(logged.map((d) => d.protein))) : 0;
 
-    // weekly workout counts
-    const weeks: Array<{ label: string; workouts: number; planned: number }> = [];
+    // cardio finisher: sessions that were supposed to end with cardio
+    const finisherDays = days.filter((d) => d.workout && d.cardioPlanned);
+    const finishersDone = finisherDays.filter((d) => d.cardioMin > 0).length;
+    const cardioAdherence = finisherDays.length ? round((finishersDone / finisherDays.length) * 100) : 0;
+    const cardioMinutesTotal = days.reduce((a, d) => a + d.cardioMin, 0);
+
+    // weekly workout + cardio counts
+    const weeks: Array<{ label: string; workouts: number; planned: number; cardioMin: number }> = [];
     for (let i = 0; i < days.length; i += 7) {
       const chunk = days.slice(i, i + 7);
-      weeks.push({ label: `W${weeks.length + 1}`, workouts: chunk.filter((d) => d.workout).length, planned: chunk.filter((d) => !d.restDay).length });
+      weeks.push({ label: `W${weeks.length + 1}`, workouts: chunk.filter((d) => d.workout).length, planned: chunk.filter((d) => !d.restDay).length, cardioMin: chunk.reduce((a, d) => a + d.cardioMin, 0) });
     }
     // monthly spend
     const spendByMonth = new Map<string, number>();
@@ -104,6 +114,11 @@ export function useChallengeAnalytics() {
       workoutConsistency,
       workoutsDone: sessions.length,
       trainingDaysPlanned: trainingDays.length,
+      finisherSessions: finisherDays.length,
+      finishersDone,
+      finishersMissed: finisherDays.length - finishersDone,
+      cardioAdherence,
+      cardioMinutesTotal,
       habitRate,
       avgKcal,
       avgProtein,

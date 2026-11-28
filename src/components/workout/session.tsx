@@ -3,7 +3,12 @@
 import { memo, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useLiveQuery } from "dexie-react-hooks";
-import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronLeft, Clock, Disc3, Dumbbell, Flame, Minus, MoreHorizontal, Plus, Timer, Trash2, Trophy, TrendingUp, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronLeft, Clock, Disc3, Dumbbell, Flame, HeartPulse, Minus, MoreHorizontal, Plus, Timer, Trash2, Trophy, TrendingUp, X } from "lucide-react";
+import { CardioSheet } from "@/components/workout/cardio-sheet";
+import { cardioLabel } from "@/lib/workout/cardio";
+import { finisherFor } from "@/lib/workout/load";
+import { dayOfWeek } from "@/lib/dates";
+import { useActiveSplit } from "@/lib/hooks/use-data";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Sheet } from "@/components/ui/sheet";
@@ -48,6 +53,9 @@ export function Session({ id }: { id: string }) {
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const [prSetIds, setPrSetIds] = useState<string[]>([]);
   const [demo, setDemo] = useState<Exercise | null>(null);
+  const [cardioOpen, setCardioOpen] = useState(false);
+  const split = useActiveSplit();
+  const sessionCardio = useLiveQuery(() => db.cardio_logs.where("date").equals(session?.date ?? "").toArray(), [session?.date]) ?? [];
 
   const orderKey = session?.exerciseOrder.join(",");
   useEffect(() => {
@@ -75,6 +83,9 @@ export function Session({ id }: { id: string }) {
   }).length;
   // The first exercise with an unfinished set is "current" — it gets the highlight.
   const currentExId = session.exerciseOrder.find((exId) => sets.some((s) => s.exerciseId === exId && !s.completed));
+  const allStrengthDone = sets.length > 0 && completedSets.length === sets.length;
+  const finisher = finisherFor(split?.days.find((d) => d.day === dayOfWeek(session.date)));
+  const cardioPending = !!finisher && sessionCardio.length === 0;
 
   const onToggle = async (s: WorkoutSet) => {
     const res = await toggleSetComplete(s);
@@ -221,6 +232,31 @@ export function Session({ id }: { id: string }) {
           </button>
         ) : null}
 
+        {/* ---------------------------------------------------------------- Cardio finisher */}
+        {finisher || sessionCardio.length ? (
+          <section className={cn("card p-4", !readOnly && !sessionCardio.length && allStrengthDone && "ring-1 ring-water/50")}>
+            <div className="flex items-center gap-3">
+              <div className={cn("grid size-11 shrink-0 place-items-center rounded-[14px]", sessionCardio.length ? "bg-accent text-on-accent" : "bg-water/15 text-water")}>{sessionCardio.length ? <Check className="size-5" strokeWidth={3} /> : <HeartPulse className="size-5" />}</div>
+              <div className="min-w-0 flex-1">
+                <p className="text-[16px] font-bold leading-tight">Cardio finisher</p>
+                <p className="text-[12px] text-muted">
+                  {sessionCardio.length
+                    ? sessionCardio.map((c) => `${cardioLabel(c.kind)} · ${c.minutes} min${c.distanceKm ? ` · ${c.distanceKm} km` : ""} · ≈${c.kcal} kcal`).join(" · ")
+                    : finisher
+                      ? `Planned: ${finisher.minutes} min ${cardioLabel(finisher.kind).toLowerCase()} after the last set`
+                      : "Not planned today"}
+                </p>
+              </div>
+              {!readOnly ? (
+                <Button size="sm" variant={sessionCardio.length ? "secondary" : "primary"} onClick={() => setCardioOpen(true)}>
+                  {sessionCardio.length ? "Add more" : "Log cardio"}
+                </Button>
+              ) : null}
+            </div>
+            {!readOnly && !sessionCardio.length && allStrengthDone ? <p className="mt-3 rounded-[12px] bg-water/10 px-3 py-2 text-[12.5px] text-water">Strength done — hop on the treadmill or bike now. Finishing without cardio counts as a missed finisher.</p> : null}
+          </section>
+        ) : null}
+
         {session.notes ? (
           <div className="card p-4">
             <p className="text-[11px] font-semibold uppercase tracking-wide text-muted">Notes</p>
@@ -243,6 +279,7 @@ export function Session({ id }: { id: string }) {
       {plates ? <PlateCalculator key={`${plates.weight}-${plates.reps}`} open onOpenChange={(o) => !o && setPlates(null)} initialWeight={plates.weight} reps={plates.reps} /> : null}
 
       <ExerciseDemoSheet exercise={demo} onClose={() => setDemo(null)} />
+      <CardioSheet open={cardioOpen} onOpenChange={setCardioOpen} date={session.date} defaults={finisher} sessionId={session.id} />
 
       <SetEditor
         set={editing}
@@ -298,6 +335,9 @@ export function Session({ id }: { id: string }) {
         completed={completedSets.length}
         total={sets.length}
         prs={prSetIds.length}
+        cardioPending={cardioPending}
+        cardioSummary={sessionCardio.length ? sessionCardio.map((c) => `${cardioLabel(c.kind)} ${c.minutes} min`).join(", ") : null}
+        onLogCardio={() => setCardioOpen(true)}
         perExercise={session.exerciseOrder
           .map((exId) => {
             const ex = exById.get(exId);
@@ -762,6 +802,9 @@ function FinishSheet({
   completed,
   total,
   prs,
+  cardioPending,
+  cardioSummary,
+  onLogCardio,
   perExercise,
   notes,
   setNotes,
@@ -774,6 +817,9 @@ function FinishSheet({
   completed: number;
   total: number;
   prs: number;
+  cardioPending: boolean;
+  cardioSummary: string | null;
+  onLogCardio: () => void;
   perExercise: Array<{ name: string; color: string; sets: number; best: WorkoutSet | null }>;
   notes: string;
   setNotes: (s: string) => void;
@@ -819,6 +865,26 @@ function FinishSheet({
             <SummaryStat label="Volume" value={`${formatNumber(volume)}`} unit="kg" />
           </div>
         </div>
+
+        {cardioPending ? (
+          <div className="flex items-center gap-3 rounded-[16px] bg-water/10 p-3.5 ring-1 ring-water/40">
+            <HeartPulse className="size-5 shrink-0 text-water" />
+            <div className="min-w-0 flex-1">
+              <p className="text-[14px] font-semibold">Cardio finisher not logged</p>
+              <p className="text-[12px] text-muted">Saving now counts it as missed for today.</p>
+            </div>
+            <Button size="sm" onClick={onLogCardio}>
+              Log cardio
+            </Button>
+          </div>
+        ) : cardioSummary ? (
+          <div className="flex items-center gap-3 rounded-[16px] bg-accent-soft p-3.5">
+            <HeartPulse className="size-5 shrink-0 text-accent" />
+            <p className="text-[13.5px]">
+              <span className="font-semibold">Cardio done</span> · {cardioSummary}
+            </p>
+          </div>
+        ) : null}
 
         {perExercise.length ? (
           <div className="card divide-y divide-line/70 p-0">

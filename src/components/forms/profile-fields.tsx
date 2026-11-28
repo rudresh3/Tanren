@@ -128,7 +128,7 @@ export function LifestyleFields({ form }: { form: F }) {
   const { control } = form;
   return (
     <div className="grid gap-5">
-      <Field label="Activity level">
+      <Field label="Daily activity (outside the gym)" hint="training is added from your split">
         <Controller
           control={control}
           name="activityLevel"

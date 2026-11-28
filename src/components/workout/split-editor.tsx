@@ -9,9 +9,13 @@ import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/segmented";
 import { Switch } from "@/components/ui/switch";
 import { Input } from "@/components/ui/input";
+import { Stepper } from "@/components/ui/stepper";
 import { ConfirmDialog } from "@/components/ui/dialog";
 import { ExercisePicker } from "@/components/workout/exercise-picker";
 import { put } from "@/lib/db/repo";
+import { recomputeAutoTargets } from "@/lib/db/seed";
+import { DEFAULT_FINISHER, finisherFor } from "@/lib/workout/load";
+import { CARDIO_KINDS } from "@/lib/workout/cardio";
 import { useActiveSplit, useExercises, useToday } from "@/lib/hooks/use-data";
 import { DEFAULT_SPLIT_DAYS, MUSCLE_GROUP_LABELS } from "@/lib/data/exercises";
 import type { MuscleGroup, SplitDay, WorkoutSplit } from "@/lib/types";
@@ -33,10 +37,13 @@ export function SplitEditor() {
   if (!split) return <Page title="Weekly split" back="/workout">{null}</Page>;
 
   const d: SplitDay = split.days.find((x) => x.day === day) ?? { day, title: "Rest", muscleGroups: [], exerciseIds: [], isRest: true };
+  const finisher = finisherFor(d);
 
   const saveDay = async (nd: SplitDay) => {
     const days = split.days.some((x) => x.day === nd.day) ? split.days.map((x) => (x.day === nd.day ? nd : x)) : [...split.days, nd];
     await put<WorkoutSplit>("workout_splits", { ...split, days });
+    // Training days and finisher minutes feed the calorie model — keep auto targets in step.
+    await recomputeAutoTargets();
   };
 
   const move = (idx: number, dir: -1 | 1) => {
@@ -85,6 +92,27 @@ export function SplitEditor() {
               <div>
                 <p className="mb-2 text-[12px] font-medium uppercase tracking-wide text-muted">Session title</p>
                 <Input value={d.title} onChange={(e) => saveDay({ ...d, title: e.target.value })} placeholder="e.g. Chest + Triceps" />
+              </div>
+              <div className="rounded-[14px] bg-elevated/60 p-3">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-[12px] font-medium uppercase tracking-wide text-muted">Cardio finisher</p>
+                    <p className="text-[12px] text-muted-2">After the last set · already counted in your calorie target</p>
+                  </div>
+                  <Switch checked={finisher !== null} onCheckedChange={(v) => saveDay({ ...d, cardio: v ? { ...DEFAULT_FINISHER } : null })} />
+                </div>
+                {finisher ? (
+                  <div className="mt-3 grid gap-3">
+                    <Stepper value={finisher.minutes} onChange={(m) => saveDay({ ...d, cardio: { ...finisher, minutes: m } })} step={1} min={5} max={60} unit="min" size="sm" />
+                    <div className="flex flex-wrap gap-2">
+                      {CARDIO_KINDS.map((k) => (
+                        <Chip key={k.kind} active={finisher.kind === k.kind} onClick={() => saveDay({ ...d, cardio: { ...finisher, kind: k.kind } })} className="h-8 px-3 text-[13px]">
+                          {k.label}
+                        </Chip>
+                      ))}
+                    </div>
+                  </div>
+                ) : null}
               </div>
               <div>
                 <p className="mb-2 text-[12px] font-medium uppercase tracking-wide text-muted">Muscle groups</p>
@@ -146,7 +174,7 @@ export function SplitEditor() {
             </Button>
           </>
         ) : null}
-        <p className="px-1 text-[12px] text-muted-2">Changes apply to future sessions. Each workout is still fully editable on the day — add or drop exercises without touching the split.</p>
+        <p className="px-1 text-[12px] text-muted-2">Changes apply to future sessions. Each workout is still fully editable on the day — add or drop exercises without touching the split. Training days and finisher minutes also feed your calorie target.</p>
       </div>
 
       <ExercisePicker open={pickerOpen} onOpenChange={setPickerOpen} exclude={d.exerciseIds} preferGroups={d.muscleGroups} onPick={(e) => saveDay({ ...d, exerciseIds: [...d.exerciseIds, e.id] })} />
@@ -158,6 +186,7 @@ export function SplitEditor() {
         confirmLabel="Reset"
         onConfirm={async () => {
           await put<WorkoutSplit>("workout_splits", { ...split, days: DEFAULT_SPLIT_DAYS });
+          await recomputeAutoTargets();
           toast.success("Split reset to default");
         }}
       />
