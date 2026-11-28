@@ -16,7 +16,8 @@ const nextConfig: NextConfig = {
   // time, so set them in your host's environment before `next build`. The anon key is public by design.
   env: {
     SUPABASE_URL: process.env.SUPABASE_URL ?? "",
-    SUPABASE_ANON_KEY: process.env.SUPABASE_ANON_KEY ?? "",
+    SUPABASE_PUBLISHABLE_KEY: process.env.SUPABASE_PUBLISHABLE_KEY ?? "",
+    SUPABASE_ANON_KEY: process.env.SUPABASE_ANON_KEY ?? "", // legacy projects
     APP_URL: process.env.APP_URL ?? "",
   },
   images: { formats: ["image/avif", "image/webp"] },

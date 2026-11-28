@@ -12,7 +12,7 @@ A premium, iPhone-first fitness and nutrition companion for a fat-loss & muscle-
 
 ## Going live — checklist
 
-1. **Supabase**: run `supabase/migrations/0001_init.sql`, `0002_cardio.sql` and `0003_meals_done.sql` in the SQL editor. Enable Email auth. Add the project URL + anon key to your host's env vars (`SUPABASE_URL`, `SUPABASE_ANON_KEY`, `APP_URL`). They are inlined at build time via `env` in `next.config.ts`, so **redeploy after changing them**.
+1. **Supabase**: run `supabase/migrations/0001_init.sql`, `0002_cardio.sql` and `0003_meals_done.sql` in the SQL editor. Enable Email auth. Add the project URL + publishable key to your host's env vars (`SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `APP_URL`; legacy projects can use `SUPABASE_ANON_KEY` instead). They are inlined at build time via `env` in `next.config.ts`, so **redeploy after changing them**.
 2. **Supabase Auth → URL configuration**: set Site URL to your domain and add it to Redirect URLs (magic links).
 3. **Deploy** on Vercel (or any `next start` host). Security headers, HSTS, a camera-only Permissions-Policy and long cache headers for `/exercises/*` are set in `next.config.ts`. `robots.ts` disallows indexing (personal app).
 4. **Assets**: generated automatically by `prebuild` on every `npm run build` — PNG icons/splash from `public/icons/icon.svg`, and the 61 exercise demo GIFs (~17 MB) downloaded into `public/exercises/`. The GIFs are third-party and are **not committed** to the repo; run `npm run gifs` locally if you need them before a build.
@@ -54,7 +54,7 @@ Copy `.env.example` to `.env.local`:
 
 ```
 SUPABASE_URL=https://<ref>.supabase.co
-SUPABASE_ANON_KEY=<anon key>
+SUPABASE_PUBLISHABLE_KEY=sb_publishable_…   # Project Settings → API Keys (legacy projects: SUPABASE_ANON_KEY)
 APP_URL=https://your-domain
 ```
 

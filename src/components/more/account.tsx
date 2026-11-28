@@ -16,6 +16,21 @@ import { SYNC_LABELS, useSyncStatus } from "@/components/app/sync-badge";
 import { prettyDate } from "@/lib/dates";
 import { haptic } from "@/lib/haptics";
 
+/** Turn Supabase auth errors into something actionable. */
+function explainAuthError(e: Error & { status?: number; code?: string }): string {
+  const m = (e.message || "").toLowerCase();
+  if (m.includes("invalid api key") || m.includes("api key") || e.status === 401) {
+    return "Supabase rejected the API key. Use the Publishable key from Project Settings → API Keys (SUPABASE_PUBLISHABLE_KEY), check SUPABASE_URL, then redeploy.";
+  }
+  if (m.includes("signups not allowed") || m.includes("signup is disabled")) return "Sign-ups are disabled in Supabase → Authentication → Providers → Email. Enable “Allow new users to sign up”.";
+  if (m.includes("rate limit") || e.status === 429) return "Supabase's email rate limit was hit. Wait a few minutes, or configure custom SMTP in Authentication → SMTP Settings.";
+  if (m.includes("already registered") || m.includes("already exists")) return "This email already has an account — use Sign in instead.";
+  if (m.includes("invalid login credentials")) return "Email or password is wrong. If you just created the account, confirm your email first.";
+  if (m.includes("email not confirmed")) return "Confirm your email first — check your inbox (and spam), then sign in.";
+  if (m.includes("failed to fetch") || m.includes("network")) return "Couldn't reach Supabase. Check your connection and that SUPABASE_URL is correct.";
+  return `${e.message}${e.status ? ` (HTTP ${e.status})` : ""}`;
+}
+
 export function Account() {
   // Resolve the client after mount so server and client render the same first frame.
   const [sb, setSb] = useState<SupabaseClient | null | undefined>(undefined);
@@ -38,7 +53,7 @@ export function Account() {
   if (!supabaseConfigured() || !sb) {
     return (
       <Page title="Account & sync" back="/more">
-        <EmptyState icon={<Cloud />} title="Cloud sync not configured" description="Add SUPABASE_URL and SUPABASE_ANON_KEY to .env.local (see .env.example), rebuild, and run the migrations in supabase/migrations. The app works fully offline without it." />
+        <EmptyState icon={<Cloud />} title="Cloud sync not configured" description="Add SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY to .env.local (see .env.example), rebuild, and run the migrations in supabase/migrations. The app works fully offline without it." />
       </Page>
     );
   }
@@ -59,7 +74,7 @@ export function Account() {
       }
       await queueFullUpload();
     } catch (e) {
-      toast.error((e as Error).message);
+      toast.error(explainAuthError(e as Error & { status?: number; code?: string }));
     } finally {
       setBusy(false);
     }
@@ -73,7 +88,7 @@ export function Account() {
       if (error) throw error;
       toast.success("Magic link sent. Open it on this device.");
     } catch (e) {
-      toast.error((e as Error).message);
+      toast.error(explainAuthError(e as Error & { status?: number; code?: string }));
     } finally {
       setBusy(false);
     }

@@ -4,7 +4,7 @@ import { ENV } from "@/lib/env";
 let client: SupabaseClient | null | undefined;
 
 export function supabaseConfigured(): boolean {
-  return Boolean(ENV.supabaseUrl && ENV.supabaseAnonKey);
+  return Boolean(ENV.supabaseUrl && ENV.supabaseKey);
 }
 
 /**
@@ -17,7 +17,7 @@ export function getSupabase(): SupabaseClient | null {
     client = null;
     return client;
   }
-  client = createClient(ENV.supabaseUrl, ENV.supabaseAnonKey, {
+  client = createClient(ENV.supabaseUrl, ENV.supabaseKey, {
     auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: "pkce" },
   });
   return client;
