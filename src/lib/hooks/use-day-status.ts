@@ -5,6 +5,7 @@ import { useLiveQuery } from "dexie-react-hooks";
 import { db } from "@/lib/db";
 import { useDailyLog, useDayMacros, useGoals, useProfile, useSessionsForDate, useTodaySplitDay } from "@/lib/hooks/use-data";
 import { activityScore } from "@/lib/motivation";
+import { finisherFor } from "@/lib/workout/load";
 import { pct } from "@/lib/utils";
 
 /**
@@ -21,8 +22,11 @@ export function useDayStatus(date: string) {
   const weight = useLiveQuery(() => db.weight_entries.where("date").equals(date).first(), [date]);
   const supplements = useLiveQuery(() => db.supplements.filter((s) => s.isActive).toArray(), []) ?? [];
   const suppLogs = useLiveQuery(() => db.supplement_logs.where("date").equals(date).toArray(), [date]) ?? [];
+  const cardioLogs = useLiveQuery(() => db.cardio_logs.where("date").equals(date).toArray(), [date]) ?? [];
 
   return useMemo(() => {
+    const finisher = finisherFor(splitDay);
+    const cardioMin = cardioLogs.reduce((a, c) => a + c.minutes, 0);
     const calorieTarget = goals?.calorieTarget ?? 0;
     const proteinTarget = goals?.proteinG ?? 0;
     const caloriesLogged = macros.kcal > 0;
@@ -60,8 +64,13 @@ export function useDayStatus(date: string) {
       score,
       remainingKcal: calorieTarget - macros.kcal,
       remainingProtein: proteinTarget - macros.protein,
+      /** Cardio finisher planned for this day (from the split), if any. */
+      cardioPlanned: finisher,
+      cardioMin,
+      cardioDone: cardioMin > 0,
+      cardioLogs,
     };
-  }, [profile, goals, macros, log, splitDay, sessions, weight, supplements, suppLogs]);
+  }, [profile, goals, macros, log, splitDay, sessions, weight, supplements, suppLogs, cardioLogs]);
 }
 
 export type DayStatusSnapshot = ReturnType<typeof useDayStatus>;
