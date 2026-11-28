@@ -1,6 +1,5 @@
 "use client";
 
-import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -13,29 +12,62 @@ import { profileSchema, type ProfileForm } from "@/lib/schemas";
 import { useProfile, useLatestWeight } from "@/lib/hooks/use-data";
 import { saveProfileAndGoals } from "@/lib/db/seed";
 import { haptic } from "@/lib/haptics";
+import type { Profile } from "@/lib/types";
+
+/** Stored profile → form values. Arrays are normalised so tag inputs never see undefined/null. */
+function toFormValues(p: Profile): ProfileForm {
+  return {
+    name: p.name ?? "",
+    age: p.age,
+    gender: p.gender ?? "unspecified",
+    heightCm: p.heightCm,
+    startWeightKg: p.startWeightKg,
+    targetWeightKg: p.targetWeightKg,
+    durationDays: p.durationDays ?? 100,
+    startDate: p.startDate,
+    activityLevel: p.activityLevel ?? "sedentary",
+    dietaryPreference: p.dietaryPreference ?? "vegetarian",
+    allergies: Array.isArray(p.allergies) ? p.allergies : [],
+    restrictions: Array.isArray(p.restrictions) ? p.restrictions : [],
+    equipment: Array.isArray(p.equipment) ? p.equipment : [],
+    experience: p.experience ?? "beginner",
+    workoutTime: p.workoutTime ?? "morning",
+    stepTarget: p.stepTarget ?? 8000,
+    waterTargetMl: p.waterTargetMl ?? 3000,
+    weeklyBudget: p.weeklyBudget ?? 0,
+    currency: p.currency ?? "INR",
+    weightUnit: p.weightUnit ?? "kg",
+  };
+}
 
 export function ProfileEdit() {
-  const router = useRouter();
   const profile = useProfile();
-  const latest = useLatestWeight();
-  const form = useForm<ProfileForm>({ resolver: zodResolver(profileSchema) });
-
-  useEffect(() => {
-    if (profile) {
-      const { id: _i, createdAt: _c, updatedAt: _u, onboardingComplete: _o, demoMode: _d, userId: _uid, deletedAt: _del, ...rest } = profile;
-      void _i; void _c; void _u; void _o; void _d; void _uid; void _del;
-      form.reset(rest);
-    }
-  }, [profile, form]);
-
+  // Wait for the stored profile before mounting the form so every field has a real default value.
   if (!profile) return <Page title="Profile" back="/more">{null}</Page>;
+  return <ProfileEditForm key={profile.updatedAt} profile={profile} />;
+}
 
-  const save = form.handleSubmit(async (v) => {
-    await saveProfileAndGoals({ ...v, onboardingComplete: true, demoMode: profile.demoMode }, latest?.weightKg);
-    haptic("success");
-    toast.success("Profile saved — targets recalculated if in auto mode");
-    router.back();
-  });
+function ProfileEditForm({ profile }: { profile: Profile }) {
+  const router = useRouter();
+  const latest = useLatestWeight();
+  const form = useForm<ProfileForm>({ resolver: zodResolver(profileSchema), defaultValues: toFormValues(profile) });
+
+  const save = form.handleSubmit(
+    async (v) => {
+      try {
+        await saveProfileAndGoals({ ...v, onboardingComplete: true, demoMode: profile.demoMode }, latest?.weightKg);
+        haptic("success");
+        toast.success("Profile saved — targets recalculated if in auto mode");
+        router.back();
+      } catch (e) {
+        toast.error(e instanceof Error ? e.message : "Couldn't save the profile");
+      }
+    },
+    () => {
+      haptic("warning");
+      toast.error("Please fix the highlighted fields");
+    }
+  );
 
   return (
     <Page title="Profile" back="/more" right={<Button size="sm" onClick={save} loading={form.formState.isSubmitting}>Save</Button>}>

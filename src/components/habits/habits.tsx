@@ -2,7 +2,8 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
-import { Ban, Beef, BookOpen, Brain, ChefHat, Check, Circle, Coffee, Droplets, Dumbbell, Flame, Footprints, Heart, HeartPulse, Leaf, Moon, Pill, Plus, Scale, Smile, Sun, Timer, Trash2, Zap, type LucideIcon } from "lucide-react";
+import { Check, Plus, Trash2, Zap } from "lucide-react";
+import { HabitIcon } from "@/components/habits/habit-icon";
 import { toast } from "sonner";
 import { Page } from "@/components/ui/page";
 import { Card, SectionTitle } from "@/components/ui/card";
@@ -23,12 +24,6 @@ import type { Habit, HabitLog } from "@/lib/types";
 import { lastNDays, WEEKDAYS_SHORT, dayOfWeek } from "@/lib/dates";
 import { cn, pct } from "@/lib/utils";
 import { haptic } from "@/lib/haptics";
-
-const ICONS: Record<string, LucideIcon> = { Scale, Dumbbell, HeartPulse, Beef, Flame, Droplets, Footprints, Moon, ChefHat, Pill, BookOpen, Sun, Heart, Brain, Coffee, Ban, Timer, Smile, Leaf };
-function HabitIcon({ name, className }: { name: string; className?: string }) {
-  const Cmp = ICONS[name] ?? Circle;
-  return <Cmp className={className} />;
-}
 
 export function Habits() {
   const today = useToday();

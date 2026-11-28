@@ -11,6 +11,7 @@ import { WeightSheet } from "@/components/sheets/weight-sheet";
 import { DailyLogSheet, addWater, toggleMealDone } from "@/components/sheets/daily-log-sheet";
 import { useMealSlots } from "@/lib/nutrition/slots";
 import { InsightsCard } from "@/components/home/insights-card";
+import { HabitsCard } from "@/components/home/habits-card";
 import { HomeHeader } from "@/components/home/home-header";
 import { useDayStatus } from "@/lib/hooks/use-day-status";
 import { useMealEntries, useToday, useWeightStats } from "@/lib/hooks/use-data";
@@ -218,6 +219,9 @@ export function Dashboard() {
             ))}
           </div>
         </section>
+
+        {/* Today's habits — auto ticks + manual toggles, same as More → Habits */}
+        <HabitsCard date={today} status={s} className="animate-fade-up" style={{ animationDelay: "220ms" }} />
 
         {/* Weekly insights, streaks & adaptive suggestion */}
         <InsightsCard className="animate-fade-up" />

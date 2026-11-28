@@ -6,16 +6,18 @@ import { Chip } from "@/components/ui/segmented";
 import { haptic } from "@/lib/haptics";
 
 export function TagInput({
-  value,
+  value: rawValue,
   onChange,
   suggestions = [],
   placeholder = "Add…",
 }: {
-  value: string[];
+  /** May be undefined before a form has been populated (e.g. react-hook-form without defaultValues). */
+  value: string[] | undefined;
   onChange: (v: string[]) => void;
   suggestions?: string[];
   placeholder?: string;
 }) {
+  const value = Array.isArray(rawValue) ? rawValue : [];
   const [text, setText] = useState("");
   const add = (t: string) => {
     const v = t.trim();
