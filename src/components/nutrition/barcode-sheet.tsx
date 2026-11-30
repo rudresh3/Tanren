@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Camera, CameraOff, Keyboard, Leaf, ScanBarcode, WifiOff } from "lucide-react";
+import { Camera, CameraOff, Keyboard, Leaf, ScanBarcode, SwitchCamera, WifiOff } from "lucide-react";
 import { toast } from "sonner";
 import { Sheet } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
@@ -33,6 +33,11 @@ export function BarcodeSheet({ open, onOpenChange, onFood }: { open: boolean; on
   const [cost, setCost] = useState(0);
   const [busy, setBusy] = useState(false);
   const lastCode = useRef<string>("");
+  // Android phones expose several back lenses (wide / ultra-wide / macro) and Chrome may hand us one
+  // without autofocus. We prefer the first labelled back camera and let the user cycle lenses.
+  const camerasRef = useRef<MediaDeviceInfo[]>([]);
+  const [cameraCount, setCameraCount] = useState(0);
+  const [camIndex, setCamIndex] = useState(0);
 
   const stopCamera = () => {
     controlsRef.current?.stop();
@@ -89,19 +94,63 @@ export function BarcodeSheet({ open, onOpenChange, onFood }: { open: boolean; on
     let cancelled = false;
     (async () => {
       try {
-        const [{ BrowserMultiFormatReader }, { BarcodeFormat, DecodeHintType }] = await Promise.all([import("@zxing/browser"), import("@zxing/library")]);
+        const [{ BrowserMultiFormatReader, BrowserCodeReader }, { BarcodeFormat, DecodeHintType }] = await Promise.all([import("@zxing/browser"), import("@zxing/library")]);
         const hints = new Map();
         hints.set(DecodeHintType.POSSIBLE_FORMATS, [BarcodeFormat.EAN_13, BarcodeFormat.EAN_8, BarcodeFormat.UPC_A, BarcodeFormat.UPC_E, BarcodeFormat.CODE_128]);
         hints.set(DecodeHintType.TRY_HARDER, true);
-        const reader = new BrowserMultiFormatReader(hints, { delayBetweenScanAttempts: 150 });
+        const reader = new BrowserMultiFormatReader(hints, { delayBetweenScanAttempts: 120 });
         if (cancelled || !videoRef.current) return;
-        const controls = await reader.decodeFromConstraints({ video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } } }, videoRef.current, (result) => {
+
+        // Device labels are only available once camera permission has been granted (second open on
+        // Android, or after the first stream starts). Until then fall back to facingMode.
+        const listBackCameras = async () => {
+          try {
+            const all = await BrowserCodeReader.listVideoInputDevices();
+            const labelled = all.filter((d) => d.label);
+            if (!labelled.length) return [];
+            const back = labelled.filter((d) => /back|rear|environment|world/i.test(d.label));
+            return back.length ? back : labelled;
+          } catch {
+            return [];
+          }
+        };
+        if (!camerasRef.current.length) camerasRef.current = await listBackCameras();
+        const dev = camerasRef.current.length ? camerasRef.current[camIndex % camerasRef.current.length] : null;
+        const size = { width: { ideal: 1920 }, height: { ideal: 1080 } };
+        const video: MediaTrackConstraints = dev ? { deviceId: { exact: dev.deviceId }, ...size } : { facingMode: { ideal: "environment" }, ...size };
+
+        const controls = await reader.decodeFromConstraints({ video }, videoRef.current, (result) => {
           if (result) void handleCode(result.getText());
         });
-        if (cancelled) controls.stop();
-        else controlsRef.current = controls;
+        if (cancelled) {
+          controls.stop();
+          return;
+        }
+        controlsRef.current = controls;
+
+        // Ask for continuous autofocus — Android Chrome honours this; iOS Safari focuses on its own.
+        const track = (videoRef.current?.srcObject as MediaStream | null)?.getVideoTracks()[0];
+        if (track) {
+          const caps = (track.getCapabilities?.() ?? {}) as { focusMode?: string[] };
+          if (caps.focusMode?.includes("continuous")) {
+            try {
+              await track.applyConstraints({ advanced: [{ focusMode: "continuous" } as MediaTrackConstraintSet] });
+            } catch {
+              /* best effort */
+            }
+          }
+        }
+        // Now that permission is granted, learn the lens list so "Switch camera" can cycle them.
+        if (!camerasRef.current.length) camerasRef.current = await listBackCameras();
+        if (!cancelled) setCameraCount(camerasRef.current.length);
       } catch (e) {
-        const msg = (e as Error).name === "NotAllowedError" ? "Camera permission was denied. Allow it in Settings → Safari → Camera, or type the barcode below." : `Camera unavailable: ${(e as Error).message}`;
+        const err = e as Error;
+        const msg =
+          err.name === "NotAllowedError"
+            ? "Camera permission was denied. Allow camera access for this site in your browser settings, or type the barcode below."
+            : err.name === "OverconstrainedError" || err.name === "NotFoundError"
+              ? "That camera isn't available — try Switch camera, or type the barcode below."
+              : `Camera unavailable: ${err.message}`;
         setCamError(msg);
       }
     })();
@@ -110,7 +159,13 @@ export function BarcodeSheet({ open, onOpenChange, onFood }: { open: boolean; on
       stopCamera();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, phase]);
+  }, [open, phase, camIndex]);
+
+  const switchCamera = () => {
+    haptic("selection");
+    setCamError(null);
+    setCamIndex((i) => i + 1);
+  };
 
   const previewFood: Food | null = product
     ? ({ id: "preview", name: product.name, category: "snack", mealTypes: [], isRaw: false, servingLabel: "1 serving", servingGrams: serving, per100: product.per100, costPerServing: cost, source: "label", isCustom: true, createdAt: "", updatedAt: "" } as Food)
@@ -160,6 +215,15 @@ export function BarcodeSheet({ open, onOpenChange, onFood }: { open: boolean; on
             {phase === "lookup" ? (
               <div className="absolute inset-x-0 bottom-0 bg-black/70 px-4 py-2 text-center text-[13px] font-semibold text-accent">Looking up {lastCode.current}…</div>
             ) : null}
+            {phase === "scan" && (cameraCount > 1 || camError) ? (
+              <button
+                onClick={switchCamera}
+                className="absolute right-3 top-3 flex h-9 items-center gap-1.5 rounded-full bg-black/60 px-3 text-[12.5px] font-semibold text-white backdrop-blur active:scale-95"
+                aria-label="Switch camera"
+              >
+                <SwitchCamera className="size-4" /> Switch camera
+              </button>
+            ) : null}
             {camError ? (
               <div className="absolute inset-0 grid place-items-center bg-black/80 px-6 text-center">
                 <div>
@@ -187,7 +251,7 @@ export function BarcodeSheet({ open, onOpenChange, onFood }: { open: boolean; on
 
           <p className="flex gap-2 px-1 text-[11.5px] leading-snug text-muted-2">
             <ScanBarcode className="mt-0.5 size-3.5 shrink-0" />
-            Data from Open Food Facts, a free community database. Indian packaged foods are well covered for big brands; smaller ones may be missing — add those as custom foods.
+            Hold the pack 10–15 cm away in good light. Blurry on Android? Tap Switch camera — some phones start on a lens without autofocus. Data from Open Food Facts; products not found can be added as custom foods.
           </p>
         </div>
       ) : product && m ? (
