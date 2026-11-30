@@ -17,9 +17,26 @@ import { cn } from "@/lib/utils";
 
 type Phase = "scan" | "lookup" | "review";
 
+/** Lens the user picked with "Switch camera" — remembered so the scanner opens on it next time. */
+const CAMERA_KEY = "tanren.barcodeCameraId";
+const readStoredCamera = () => (typeof localStorage === "undefined" ? null : localStorage.getItem(CAMERA_KEY));
+const storeCamera = (id: string | null) => {
+  if (typeof localStorage === "undefined") return;
+  if (id) localStorage.setItem(CAMERA_KEY, id);
+  else localStorage.removeItem(CAMERA_KEY);
+};
+
+/** True when a video input is a rear camera. Uses capabilities (Android Chrome) and falls back to the label. */
+function isBackCamera(d: MediaDeviceInfo): boolean {
+  const caps = (d as InputDeviceInfo).getCapabilities?.();
+  if (caps?.facingMode?.length) return caps.facingMode.includes("environment");
+  if (/front|user|face|selfie/i.test(d.label)) return false;
+  return /back|rear|environment|world/i.test(d.label);
+}
+
 /**
  * Camera barcode scanner → Open Food Facts lookup → save as a "label" food.
- * Uses @zxing/browser (pure JS, works in iOS Safari). Falls back to typing the number.
+ * Uses @zxing/browser (pure JS, works in iOS Safari and Android Chrome). Falls back to typing the number.
  */
 export function BarcodeSheet({ open, onOpenChange, onFood }: { open: boolean; onOpenChange: (o: boolean) => void; onFood: (food: Food) => void }) {
   const online = useOnline();
@@ -33,11 +50,13 @@ export function BarcodeSheet({ open, onOpenChange, onFood }: { open: boolean; on
   const [cost, setCost] = useState(0);
   const [busy, setBusy] = useState(false);
   const lastCode = useRef<string>("");
-  // Android phones expose several back lenses (wide / ultra-wide / macro) and Chrome may hand us one
-  // without autofocus. We prefer the first labelled back camera and let the user cycle lenses.
-  const camerasRef = useRef<MediaDeviceInfo[]>([]);
+  // Android phones expose several back lenses (wide / ultra-wide / macro) and some builds ignore the
+  // facingMode hint entirely. We always ask for a rear camera, verify what we got, and let the user
+  // cycle the rear lenses — the chosen one is remembered.
+  const backCamerasRef = useRef<MediaDeviceInfo[]>([]);
+  const frontHopsRef = useRef(0);
   const [cameraCount, setCameraCount] = useState(0);
-  const [camIndex, setCamIndex] = useState(0);
+  const [cameraId, setCameraId] = useState<string | null>(null);
 
   const stopCamera = () => {
     controlsRef.current?.stop();
@@ -87,6 +106,8 @@ export function BarcodeSheet({ open, onOpenChange, onFood }: { open: boolean; on
       setProduct(null);
       setManual("");
       setCamError(null);
+      setCameraId(null);
+      frontHopsRef.current = 0;
       lastCode.current = "";
       return;
     }
@@ -101,35 +122,62 @@ export function BarcodeSheet({ open, onOpenChange, onFood }: { open: boolean; on
         const reader = new BrowserMultiFormatReader(hints, { delayBetweenScanAttempts: 120 });
         if (cancelled || !videoRef.current) return;
 
-        // Device labels are only available once camera permission has been granted (second open on
-        // Android, or after the first stream starts). Until then fall back to facingMode.
         const listBackCameras = async () => {
           try {
             const all = await BrowserCodeReader.listVideoInputDevices();
-            const labelled = all.filter((d) => d.label);
-            if (!labelled.length) return [];
-            const back = labelled.filter((d) => /back|rear|environment|world/i.test(d.label));
-            return back.length ? back : labelled;
+            return all.filter((d) => d.label && isBackCamera(d));
           } catch {
             return [];
           }
         };
-        if (!camerasRef.current.length) camerasRef.current = await listBackCameras();
-        const dev = camerasRef.current.length ? camerasRef.current[camIndex % camerasRef.current.length] : null;
-        const size = { width: { ideal: 1920 }, height: { ideal: 1080 } };
-        const video: MediaTrackConstraints = dev ? { deviceId: { exact: dev.deviceId }, ...size } : { facingMode: { ideal: "environment" }, ...size };
 
-        const controls = await reader.decodeFromConstraints({ video }, videoRef.current, (result) => {
-          if (result) void handleCode(result.getText());
-        });
+        // Try, in order: the remembered / chosen rear lens → any rear camera (strict) → whatever exists.
+        const size = { width: { ideal: 1920 }, height: { ideal: 1080 } };
+        const preferredId = cameraId ?? readStoredCamera();
+        const attempts: MediaTrackConstraints[] = [];
+        if (preferredId) attempts.push({ deviceId: { exact: preferredId }, ...size });
+        attempts.push({ facingMode: { exact: "environment" }, ...size });
+        attempts.push({ facingMode: { ideal: "environment" }, ...size });
+
+        let controls: { stop: () => void } | null = null;
+        let lastErr: unknown = null;
+        for (const video of attempts) {
+          try {
+            controls = await reader.decodeFromConstraints({ video }, videoRef.current, (result) => {
+              if (result) void handleCode(result.getText());
+            });
+            break;
+          } catch (e) {
+            lastErr = e;
+            if ((e as Error).name === "NotAllowedError") throw e;
+            if (video.deviceId) storeCamera(null); // the remembered lens is gone — forget it
+          }
+        }
+        if (!controls) throw lastErr ?? new Error("No camera");
         if (cancelled) {
           controls.stop();
           return;
         }
         controlsRef.current = controls;
 
-        // Ask for continuous autofocus — Android Chrome honours this; iOS Safari focuses on its own.
         const track = (videoRef.current?.srcObject as MediaStream | null)?.getVideoTracks()[0];
+        const settings = track?.getSettings?.() ?? {};
+
+        // Permission is granted now, so device labels/capabilities are readable.
+        backCamerasRef.current = await listBackCameras();
+        if (cancelled) return;
+        setCameraCount(backCamerasRef.current.length);
+
+        // Some Android builds hand out the selfie camera regardless of facingMode. Hop to a rear lens.
+        if (settings.facingMode === "user" && backCamerasRef.current.length && frontHopsRef.current < 3) {
+          frontHopsRef.current += 1;
+          const next = backCamerasRef.current.find((d) => d.deviceId !== settings.deviceId) ?? backCamerasRef.current[0];
+          storeCamera(next.deviceId);
+          setCameraId(next.deviceId); // re-runs this effect; cleanup stops the current stream
+          return;
+        }
+
+        // Ask for continuous autofocus — Android Chrome honours this; iOS Safari focuses on its own.
         if (track) {
           const caps = (track.getCapabilities?.() ?? {}) as { focusMode?: string[] };
           if (caps.focusMode?.includes("continuous")) {
@@ -140,9 +188,6 @@ export function BarcodeSheet({ open, onOpenChange, onFood }: { open: boolean; on
             }
           }
         }
-        // Now that permission is granted, learn the lens list so "Switch camera" can cycle them.
-        if (!camerasRef.current.length) camerasRef.current = await listBackCameras();
-        if (!cancelled) setCameraCount(camerasRef.current.length);
       } catch (e) {
         const err = e as Error;
         const msg =
@@ -159,12 +204,20 @@ export function BarcodeSheet({ open, onOpenChange, onFood }: { open: boolean; on
       stopCamera();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, phase, camIndex]);
+  }, [open, phase, cameraId]);
 
+  /** Cycle through the rear lenses only; the pick is remembered for next time. */
   const switchCamera = () => {
+    const list = backCamerasRef.current;
+    if (!list.length) return;
     haptic("selection");
     setCamError(null);
-    setCamIndex((i) => i + 1);
+    const track = (videoRef.current?.srcObject as MediaStream | null)?.getVideoTracks()[0];
+    const currentId = track?.getSettings?.().deviceId;
+    const idx = list.findIndex((d) => d.deviceId === currentId);
+    const next = list[(idx + 1) % list.length];
+    storeCamera(next.deviceId);
+    setCameraId(next.deviceId);
   };
 
   const previewFood: Food | null = product
@@ -215,7 +268,7 @@ export function BarcodeSheet({ open, onOpenChange, onFood }: { open: boolean; on
             {phase === "lookup" ? (
               <div className="absolute inset-x-0 bottom-0 bg-black/70 px-4 py-2 text-center text-[13px] font-semibold text-accent">Looking up {lastCode.current}…</div>
             ) : null}
-            {phase === "scan" && (cameraCount > 1 || camError) ? (
+            {phase === "scan" && cameraCount > 1 ? (
               <button
                 onClick={switchCamera}
                 className="absolute right-3 top-3 flex h-9 items-center gap-1.5 rounded-full bg-black/60 px-3 text-[12.5px] font-semibold text-white backdrop-blur active:scale-95"
@@ -229,6 +282,18 @@ export function BarcodeSheet({ open, onOpenChange, onFood }: { open: boolean; on
                 <div>
                   <CameraOff className="mx-auto size-8 text-muted" />
                   <p className="mt-2 text-[13px] leading-snug text-muted">{camError}</p>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    className="mt-3"
+                    onClick={() => {
+                      storeCamera(null);
+                      setCamError(null);
+                      setCameraId((id) => (id === null ? "" : null)); // nudge the effect to retry
+                    }}
+                  >
+                    Try again
+                  </Button>
                 </div>
               </div>
             ) : null}
@@ -285,7 +350,7 @@ export function BarcodeSheet({ open, onOpenChange, onFood }: { open: boolean; on
           </div>
 
           <div className="card p-4">
-            <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-muted">Serving you'll log</p>
+            <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-muted">Serving you&apos;ll log</p>
             <Stepper value={serving} onChange={setServing} step={5} min={1} max={2000} unit="g" size="lg" />
             <div className="mt-4 grid grid-cols-5 gap-1 rounded-[14px] bg-elevated p-3 text-center">
               {[
