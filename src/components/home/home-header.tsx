@@ -28,7 +28,7 @@ export function HomeHeader({ profile, today, score }: { profile: Profile; today:
   const initial = profile.name.trim().slice(0, 1).toUpperCase() || "?";
 
   return (
-    <header className="safe-top relative overflow-hidden px-4 pb-2">
+    <header className="glass safe-top sticky top-0 z-30 overflow-hidden px-4 pb-2">
       {/* soft accent glow */}
       <div className="pointer-events-none absolute -left-24 -top-28 size-72 rounded-full bg-accent/[0.13] blur-3xl" />
       <div className="pointer-events-none absolute -right-20 -top-10 size-56 rounded-full bg-info/[0.08] blur-3xl" />
